@@ -73,7 +73,7 @@ private struct IntervalsView: View {
             NumericStepperRow(title: NSLocalizedString("IntervalsView.shortRestIntervalLength.label",
                                                        comment: "Short rest interval label"),
                               suffix: minSuffix,
-                              range: 1 ... 60,
+                              range: 0 ... 60,
                               value: $timer.shortRestIntervalLength)
             NumericStepperRow(title: NSLocalizedString("IntervalsView.longRestIntervalLength.label",
                                                        comment: "Long rest interval label"),
