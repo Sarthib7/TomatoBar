@@ -10,6 +10,7 @@ class TBDisplay: ObservableObject {
 class TBTimer: ObservableObject {
     @AppStorage("stopAfterBreak") var stopAfterBreak = false
     @AppStorage("showTimerInMenuBar") var showTimerInMenuBar = true
+    @AppStorage("showSecondsInMenuBar") var showSecondsInMenuBar = true
     @AppStorage("workIntervalLength") var workIntervalLength = 25
     @AppStorage("shortRestIntervalLength") var shortRestIntervalLength = 5
     @AppStorage("longRestIntervalLength") var longRestIntervalLength = 15
@@ -24,6 +25,8 @@ class TBTimer: ObservableObject {
     private var finishTime: Date!
     private var timerFormatter = DateComponentsFormatter()
     let display = TBDisplay()
+    private var minutesFormatter = DateComponentsFormatter()
+    private var secondsFormatter = DateComponentsFormatter()
     @Published var timer: DispatchSourceTimer?
 
     init() {
@@ -79,6 +82,10 @@ class TBTimer: ObservableObject {
         timerFormatter.unitsStyle = .positional
         timerFormatter.allowedUnits = [.minute, .second]
         timerFormatter.zeroFormattingBehavior = .pad
+        minutesFormatter.unitsStyle = .abbreviated
+        minutesFormatter.allowedUnits = [.minute]
+        secondsFormatter.unitsStyle = .abbreviated
+        secondsFormatter.allowedUnits = [.second]
 
         Task { @MainActor [weak self] in
             guard let self else { return }
@@ -130,10 +137,20 @@ class TBTimer: ObservableObject {
     func updateTimeLeft() {
         display.timeLeftString = timerFormatter.string(from: Date(), to: finishTime)!
         if timer != nil, showTimerInMenuBar {
-            TBStatusItem.shared.setTitle(title: display.timeLeftString)
+            TBStatusItem.shared.setTitle(title: showSecondsInMenuBar ? display.timeLeftString : minutesLeftString())
         } else {
             TBStatusItem.shared.setTitle(title: nil)
         }
+    }
+
+    /* Minutes rounded up, switching to seconds for the final minute */
+    private func minutesLeftString() -> String {
+        let secondsLeft = Int(finishTime.timeIntervalSince(Date()))
+        if secondsLeft > 60 {
+            let minutesLeft = (secondsLeft + 59) / 60
+            return minutesFormatter.string(from: TimeInterval(minutesLeft * 60))!
+        }
+        return secondsFormatter.string(from: TimeInterval(secondsLeft))!
     }
 
     private func startTimer(seconds: Int) {
