@@ -3,17 +3,24 @@ name: main
 on:
   push:
     branches:
-      - '*'
+      - '**'
     tags:
       - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build:
     runs-on: macos-15
+    env:
+      HAS_SIGNING_CERT: ${{ secrets.CODESIGN_CERT_BASE64 != '' }}
 
     steps:
       - name: Delete old prerelease
         if: github.ref_type == 'branch'
+        # First run has no prerelease tag yet; deletion is best-effort
+        continue-on-error: true
         uses: dev-drprasad/delete-tag-and-release@v1.1
         with:
           delete_release: true
@@ -45,21 +52,31 @@ jobs:
         run: echo "version=$(git describe --tags)" >> $GITHUB_ENV
 
       - name: Import signing certificate
+        if: env.HAS_SIGNING_CERT == 'true'
         uses: apple-actions/import-codesign-certs@v3
         with:
           p12-file-base64: ${{ secrets.CODESIGN_CERT_BASE64 }}
           p12-password: ${{ secrets.CODESIGN_CERT_PASSWORD }}
 
       - name: Trust signing certificate
+        if: env.HAS_SIGNING_CERT == 'true'
         run: |
           echo "${{ secrets.CODESIGN_CERT_PEM_BASE64 }}" | base64 -d > /tmp/ci-cert.pem
           sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain /tmp/ci-cert.pem
           rm /tmp/ci-cert.pem
 
       - name: Build
+        env:
+          CERT_BASE64: ${{ secrets.CODESIGN_CERT_BASE64 }}
         run: |
           BUILT_PRODUCTS_DIR=$(xcodebuild -project TomatoBar.xcodeproj -scheme TomatoBar -configuration Release -showBuildSettings | awk '/^ *BUILT_PRODUCTS_DIR = / {print $3}')
-          xcodebuild build -project TomatoBar.xcodeproj -scheme TomatoBar -configuration Release MARKETING_VERSION=${{github.ref_name}} CODE_SIGN_IDENTITY="CI Code Signing" CODE_SIGN_STYLE=Manual ONLY_ACTIVE_ARCH=NO
+          if [ -n "$CERT_BASE64" ]; then
+            SIGN_IDENTITY="CI Code Signing"
+          else
+            # No signing secrets on this fork: sign ad-hoc, same as local builds
+            SIGN_IDENTITY="-"
+          fi
+          xcodebuild build -project TomatoBar.xcodeproj -scheme TomatoBar -configuration Release MARKETING_VERSION=${{github.ref_name}} CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="$SIGN_IDENTITY" CODE_SIGN_INJECT_BASE_ENTITLEMENTS=NO ONLY_ACTIVE_ARCH=NO
           cp -r "$BUILT_PRODUCTS_DIR/TomatoBar.app" .
           zip -r "TomatoBar-${{env.version}}.zip" "TomatoBar.app"
 
