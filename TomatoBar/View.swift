@@ -187,7 +187,9 @@ private struct SoundRow: View {
                 Text(label)
                 Spacer()
                 Text(player.customSoundNames[sound] ??
-                     NSLocalizedString("SoundsView.defaultSound.label", comment: "Default sound name"))
+                     (sound == .lofi
+                         ? NSLocalizedString("SoundsView.noSound.label", comment: "No sound chosen label")
+                         : NSLocalizedString("SoundsView.defaultSound.label", comment: "Default sound name")))
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .foregroundColor(.secondary)
@@ -230,6 +232,27 @@ private struct SoundsView: View {
                      label: NSLocalizedString("SoundsView.isDingEnabled.label",
                                               comment: "Ding label"),
                      volume: $player.dingVolume)
+            HStack {
+                Text(NSLocalizedString("SoundsView.workAmbience.label",
+                                       comment: "Work ambience label"))
+                Spacer()
+                Picker("", selection: $player.workAmbience) {
+                    Text(NSLocalizedString("SoundsView.isLofiEnabled.label",
+                                           comment: "Lo-fi label")).tag("lofi")
+                    Text(NSLocalizedString("SoundsView.isTickingEnabled.label",
+                                           comment: "Ticking label")).tag("ticking")
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 170)
+                .onChange(of: player.workAmbience) { _ in
+                    player.workAmbienceChanged()
+                }
+            }
+            SoundRow(sound: .lofi,
+                     label: NSLocalizedString("SoundsView.isLofiEnabled.label",
+                                              comment: "Lo-fi label"),
+                     volume: $player.lofiVolume)
             SoundRow(sound: .ticking,
                      label: NSLocalizedString("SoundsView.isTickingEnabled.label",
                                               comment: "Ticking label"),

@@ -2,14 +2,15 @@ import AVFoundation
 import SwiftUI
 
 enum TBSound: String {
-    case windup, ding, ticking
+    case windup, ding, ticking, lofi
 }
 
 class TBPlayer: ObservableObject {
     private var windupSound: AVAudioPlayer
     private var dingSound: AVAudioPlayer
     private var tickingSound: AVAudioPlayer
-    private var isTicking = false
+    private var lofiSound: AVAudioPlayer
+    private var ambienceIsPlaying = false
     private var previewingSound: TBSound?
 
     /* File names (without extension) of user-chosen sounds; absent means default */
@@ -31,6 +32,13 @@ class TBPlayer: ObservableObject {
             setVolume(tickingSound, tickingVolume)
         }
     }
+    @AppStorage("lofiVolume") var lofiVolume: Double = 1.0 {
+        didSet {
+            setVolume(lofiSound, lofiVolume)
+        }
+    }
+    /* Which looping sound plays during work: "lofi" or "ticking" */
+    @AppStorage("workAmbience") var workAmbience: String = "lofi"
 
     private func setVolume(_ sound: AVAudioPlayer, _ volume: Double) {
         sound.setVolume(Float(volume), fadeDuration: 0)
@@ -40,8 +48,9 @@ class TBPlayer: ObservableObject {
         windupSound = TBPlayer.defaultPlayer(.windup)
         dingSound = TBPlayer.defaultPlayer(.ding)
         tickingSound = TBPlayer.defaultPlayer(.ticking)
+        lofiSound = TBPlayer.defaultPlayer(.lofi)
 
-        for sound in [TBSound.windup, .ding, .ticking] {
+        for sound in [TBSound.windup, .ding, .ticking, .lofi] {
             guard let bookmark = UserDefaults.standard.data(forKey: bookmarkKey(sound)) else {
                 continue
             }
@@ -56,13 +65,19 @@ class TBPlayer: ObservableObject {
         setVolume(windupSound, windupVolume)
         setVolume(dingSound, dingVolume)
         setVolume(tickingSound, tickingVolume)
+        setVolume(lofiSound, lofiVolume)
     }
 
     private static func defaultPlayer(_ sound: TBSound) -> AVAudioPlayer {
-        let asset = NSDataAsset(name: sound.rawValue)
+        /*
+         * The lo-fi loop is not bundled to keep the app small: it is downloaded
+         * from the repository and loaded as a custom sound. Its default is
+         * silence until a file is chosen.
+         */
+        let data = NSDataAsset(name: sound.rawValue)?.data ?? silentSoundData()
         do {
             return try preparedPlayer(
-                AVAudioPlayer(data: asset!.data, fileTypeHint: AVFileType.wav.rawValue),
+                AVAudioPlayer(data: data, fileTypeHint: AVFileType.wav.rawValue),
                 sound
             )
         } catch {
@@ -70,8 +85,35 @@ class TBPlayer: ObservableObject {
         }
     }
 
+    /* 0.1 s of silence as a minimal WAV file */
+    private static func silentSoundData() -> Data {
+        let sampleRate = 44100
+        let frames = sampleRate / 10
+        var data = Data(capacity: 44 + frames * 2)
+
+        func append(_ string: String) { data.append(contentsOf: Array(string.utf8)) }
+        func append16(_ value: UInt16) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+        func append32(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { data.append(contentsOf: $0) } }
+
+        append("RIFF")
+        append32(UInt32(36 + frames * 2))
+        append("WAVE")
+        append("fmt ")
+        append16(16) // format chunk size
+        append16(1) // PCM
+        append16(1) // mono
+        append32(UInt32(sampleRate))
+        append32(UInt32(sampleRate * 2)) // byte rate
+        append16(2) // block align
+        append16(16) // bits per sample
+        append("data")
+        append32(UInt32(frames * 2))
+        data.append(Data(count: frames * 2))
+        return data
+    }
+
     private static func preparedPlayer(_ player: AVAudioPlayer, _ sound: TBSound) -> AVAudioPlayer {
-        if sound == .ticking {
+        if sound == .ticking || sound == .lofi {
             player.numberOfLoops = -1
         }
         player.prepareToPlay()
@@ -87,6 +129,7 @@ class TBPlayer: ObservableObject {
         case .windup: return windupSound
         case .ding: return dingSound
         case .ticking: return tickingSound
+        case .lofi: return lofiSound
         }
     }
 
@@ -95,6 +138,7 @@ class TBPlayer: ObservableObject {
         case .windup: return windupVolume
         case .ding: return dingVolume
         case .ticking: return tickingVolume
+        case .lofi: return lofiVolume
         }
     }
 
@@ -105,6 +149,7 @@ class TBPlayer: ObservableObject {
         case .windup: windupSound = newPlayer
         case .ding: dingSound = newPlayer
         case .ticking: tickingSound = newPlayer
+        case .lofi: lofiSound = newPlayer
         }
         setVolume(newPlayer, volume(sound))
     }
@@ -162,12 +207,13 @@ class TBPlayer: ObservableObject {
         preview(sound)
     }
 
-    /* While ticking, a swapped ticking sound just keeps looping; otherwise it plays once */
+    /* While the work ambience is playing, previewing that same sound just
+     * keeps it looping; otherwise the sound plays once */
     private func preview(_ sound: TBSound) {
         stopPreview()
         let player = player(sound)
-        if sound == .ticking {
-            if isTicking {
+        if sound == .ticking || sound == .lofi {
+            if ambienceIsPlaying && sound == workAmbienceSound() {
                 player.play()
                 return
             }
@@ -184,8 +230,8 @@ class TBPlayer: ObservableObject {
         }
         previewingSound = nil
         player(sound).stop()
-        if sound == .ticking {
-            tickingSound.numberOfLoops = -1
+        if sound == .ticking || sound == .lofi {
+            player(sound).numberOfLoops = -1
         }
     }
 
@@ -197,16 +243,32 @@ class TBPlayer: ObservableObject {
         dingSound.play()
     }
 
-    func startTicking() {
-        if previewingSound == .ticking {
-            stopPreview()
-        }
-        isTicking = true
-        tickingSound.play()
+    private func workAmbienceSound() -> TBSound {
+        workAmbience == "ticking" ? .ticking : .lofi
     }
 
-    func stopTicking() {
-        isTicking = false
-        tickingSound.stop()
+    /* Plays the configured looping sound for the whole work interval */
+    func startWorkAmbience() {
+        let sound = workAmbienceSound()
+        if previewingSound == sound {
+            stopPreview()
+        }
+        ambienceIsPlaying = true
+        player(sound).play()
+    }
+
+    func stopWorkAmbience() {
+        ambienceIsPlaying = false
+        player(.ticking).stop()
+        player(.lofi).stop()
+    }
+
+    /* Applies a picker change right away when work is running */
+    func workAmbienceChanged() {
+        guard ambienceIsPlaying else {
+            return
+        }
+        stopWorkAmbience()
+        startWorkAmbience()
     }
 }

@@ -36,6 +36,14 @@ The Stats tab counts waiting time toward the phase that just ended: work 20 min 
 
 Also picked from upstream pull requests: countdown label re-render fix (#118), status title update fix (#119), the Stats tab (#110), custom alert sounds and show-seconds option (#115), and zero-minute short rest (#84). The popover was widened on macOS 26+ so rows do not clip.
 
+## Lo-fi work ambience
+The work interval can loop a background track instead of the clock ticking. The track is not bundled, to keep the app small. To set it up:
+1. Download the loop: <a href="https://github.com/Sarthib7/TomatoBar/raw/main/Sounds/lofi-vanilla-loop.caf">lofi-vanilla-loop.caf</a>
+2. Open the app, go to Sounds, and set **Play during work** to **Lo-fi beats**.
+3. On the **Lo-fi beats** row, click the folder icon and pick the downloaded file.
+
+The loop is 59 seconds of a chill lo-fi beat, cut on the bar and crossfaded at the seam, so it repeats without a gap. Any audio file works, and the volume slider next to the row sets how loud it plays during work.
+
 ## Integration with other tools
 ### Event log
 State transitions are logged in JSON format to `~/Library/Containers/com.github.ivoronin.TomatoBar/Data/Library/Caches/TomatoBar.log`. Use this data to analyze your productivity and enrich other data sources.
@@ -48,3 +56,4 @@ Touch bar integration and older macOS versions (earlier than Big Sur) are suppor
 ## Credits and licenses
 - Upstream project: [ivoronin/TomatoBar](https://github.com/ivoronin/TomatoBar)
 - Timer sounds are licensed from buddhabeats
+- Work ambience: "Vanilla Lofi Beat" by Seth_Makes_Sounds, [CC0](https://creativecommons.org/publicdomain/zero/1.0/) ([freesound.org/s/691510](https://freesound.org/s/691510/)), cut into a seamless loop by this fork

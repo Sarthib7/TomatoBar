@@ -44,3 +44,6 @@
 "TBPopoverView.workNow.label" = "지금 작업";
 "TBTimer.awaitingRest.title" = "휴식?";
 "TBTimer.awaitingWork.title" = "작업?";
+"SoundsView.isLofiEnabled.label" = "로파이 비트";
+"SoundsView.workAmbience.label" = "작업 중 사운드";
+"SoundsView.noSound.label" = "파일 미선택";

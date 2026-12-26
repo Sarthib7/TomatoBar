@@ -44,3 +44,6 @@
 "TBPopoverView.workNow.label" = "现在工作";
 "TBTimer.awaitingRest.title" = "休息?";
 "TBTimer.awaitingWork.title" = "工作?";
+"SoundsView.isLofiEnabled.label" = "Lo-fi 节拍";
+"SoundsView.workAmbience.label" = "工作时播放";
+"SoundsView.noSound.label" = "未选择文件";

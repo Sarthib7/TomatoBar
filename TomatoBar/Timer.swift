@@ -284,7 +284,7 @@ class TBTimer: ObservableObject {
         stopPinging()
         TBStatusItem.shared.setIcon(name: .work)
         player.playWindup()
-        player.startTicking()
+        player.startWorkAmbience()
         startTimer(seconds: workIntervalLength * 60)
     }
 
@@ -294,7 +294,7 @@ class TBTimer: ObservableObject {
     }
 
     private func onWorkEnd(context _: TBStateMachine.Context) {
-        player.stopTicking()
+        player.stopWorkAmbience()
     }
 
     private func onAwaitingRestStart(context _: TBStateMachine.Context) {
