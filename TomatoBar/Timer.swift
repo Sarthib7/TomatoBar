@@ -15,6 +15,7 @@ class TBTimer: ObservableObject {
     @AppStorage("shortRestIntervalLength") var shortRestIntervalLength = 5
     @AppStorage("longRestIntervalLength") var longRestIntervalLength = 15
     @AppStorage("workIntervalsInSet") var workIntervalsInSet = 4
+    @AppStorage("toggleDoNotDisturb") var toggleDoNotDisturb = false
     // This preference is "hidden"
     @AppStorage("overrunTimeLimit") var overrunTimeLimit = -60.0
 
@@ -286,6 +287,15 @@ class TBTimer: ObservableObject {
         player.playWindup()
         player.startWorkAmbience()
         startTimer(seconds: workIntervalLength * 60)
+        if toggleDoNotDisturb {
+            DispatchQueue.main.async { [self] in
+                let ok = DoNotDisturb(state: true)
+                if !ok {
+                    /* Starting work unfocused was refused: fall back to idle */
+                    stateMachine <-! .startStop
+                }
+            }
+        }
     }
 
     private func onWorkFinish(context _: TBStateMachine.Context) {
@@ -295,6 +305,11 @@ class TBTimer: ObservableObject {
 
     private func onWorkEnd(context _: TBStateMachine.Context) {
         player.stopWorkAmbience()
+        if toggleDoNotDisturb {
+            DispatchQueue.main.async { [self] in
+                _ = DoNotDisturb(state: false)
+            }
+        }
     }
 
     private func onAwaitingRestStart(context _: TBStateMachine.Context) {

@@ -47,3 +47,5 @@
 "SoundsView.isLofiEnabled.label" = "Lo-fi beats";
 "SoundsView.workAmbience.label" = "Play during work";
 "SoundsView.noSound.label" = "No file chosen";
+"SettingsView.toggleDoNotDisturb.label" = "Focus during work";
+"SettingsView.toggleDoNotDisturb.help" = "Runs a shortcut to turn Do Not Disturb on during work and off afterwards";

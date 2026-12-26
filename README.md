@@ -36,6 +36,15 @@ The Stats tab counts waiting time toward the phase that just ended: work 20 min 
 
 Also picked from upstream pull requests: countdown label re-render fix (#118), status title update fix (#119), the Stats tab (#110), custom alert sounds and show-seconds option (#115), and zero-minute short rest (#84). The popover was widened on macOS 26+ so rows do not clip.
 
+## Focus during work
+With **Focus during work** enabled in Settings, Do Not Disturb turns on when a work interval starts and turns off when it ends, so nothing disturbs you while you work. The switch is made through the bundled `macos-focus-mode` shortcut and needs two things the first time:
+1. Allow the automation prompt ("TomatoBar wants to control Shortcuts").
+2. Let the Shortcuts app import the `macos-focus-mode` shortcut when the app opens it.
+
+Because the shortcut drives the real system Focus, the state syncs to your other Apple devices the same as any Focus you turn on by hand. To silence a Mac that shares Focus with other devices, turn on "Share across devices" in System Settings → Focus.
+
+This feature is adapted from upstream pull request #82 and adds the Apple Events entitlement to the sandbox; the app still makes no network connections.
+
 ## Lo-fi work ambience
 The work interval can loop a background track instead of the clock ticking. The track is not bundled, to keep the app small. To set it up:
 1. Download the loop: <a href="https://github.com/Sarthib7/TomatoBar/raw/main/Sounds/lofi-vanilla-loop.caf">lofi-vanilla-loop.caf</a>
@@ -57,3 +66,4 @@ Touch bar integration and older macOS versions (earlier than Big Sur) are suppor
 - Upstream project: [ivoronin/TomatoBar](https://github.com/ivoronin/TomatoBar)
 - Timer sounds are licensed from buddhabeats
 - Work ambience: "Vanilla Lofi Beat" by Seth_Makes_Sounds, [CC0](https://creativecommons.org/publicdomain/zero/1.0/) ([freesound.org/s/691510](https://freesound.org/s/691510/)), cut into a seamless loop by this fork
+- "macos-focus-mode.shortcut" is from the [macos-focus-mode](https://github.com/arodik/macos-focus-mode) project, MIT license
