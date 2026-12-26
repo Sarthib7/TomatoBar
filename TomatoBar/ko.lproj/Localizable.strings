@@ -49,3 +49,6 @@
 "SoundsView.noSound.label" = "파일 미선택";
 "SettingsView.toggleDoNotDisturb.label" = "작업 중 집중 모드";
 "SettingsView.toggleDoNotDisturb.help" = "단축어를 실행해 작업 중 방해 금지 모드를 켜고 끕니다";
+"StatsView.byHour.label" = "시간대별";
+"StatsView.lastDays.label" = "최근 7일";
+"StatsView.breaks.label" = "휴식";

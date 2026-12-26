@@ -49,3 +49,6 @@
 "SoundsView.noSound.label" = "No file chosen";
 "SettingsView.toggleDoNotDisturb.label" = "Focus during work";
 "SettingsView.toggleDoNotDisturb.help" = "Runs a shortcut to turn Do Not Disturb on during work and off afterwards";
+"StatsView.byHour.label" = "By hour";
+"StatsView.lastDays.label" = "Last 7 days";
+"StatsView.breaks.label" = "Breaks";
