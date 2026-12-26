@@ -388,19 +388,31 @@ private struct TBRecentRow: View {
 }
 
 /* Simple hand-drawn line chart: one polyline per series over equal x steps.
- * All series share the y scale (the tallest value); values are minutes. */
+ * All series share the y scale (the tallest value); values are minutes.
+ * Hovering shows a crosshair with the precomputed details of that step. */
 private struct TBLineChart: View {
     struct Series {
         let color: Color
         let values: [Double]
     }
 
+    /* Details shown when the pointer is over a step */
+    struct Step {
+        let title: String
+        let lines: [(Color, String)]
+    }
+
     let series: [Series]
+    let steps: [Step]
+
+    @State private var hoverIndex: Int?
 
     var body: some View {
         let maxValue = max(series.flatMap { $0.values }.max() ?? 0, 1)
         GeometryReader { geo in
-            ZStack {
+            let count = series.first?.values.count ?? 0
+            let stepX = count > 1 ? geo.size.width / CGFloat(count - 1) : 0
+            ZStack(alignment: .top) {
                 Path { p in
                     p.move(to: CGPoint(x: 0, y: geo.size.height * 0.5))
                     p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height * 0.5))
@@ -410,7 +422,6 @@ private struct TBLineChart: View {
                     Path { p in
                         let n = s.values.count
                         guard n > 1 else { return }
-                        let stepX = geo.size.width / CGFloat(n - 1)
                         for (i, v) in s.values.enumerated() {
                             let pt = CGPoint(
                                 x: stepX * CGFloat(i),
@@ -420,8 +431,61 @@ private struct TBLineChart: View {
                     }
                     .stroke(s.color, lineWidth: 1.5)
                 }
+                if let index = hoverIndex, index < steps.count {
+                    Path { p in
+                        p.move(to: CGPoint(x: stepX * CGFloat(index), y: 0))
+                        p.addLine(to: CGPoint(x: stepX * CGFloat(index),
+                                              y: geo.size.height))
+                    }
+                    .stroke(Color.secondary.opacity(0.5), lineWidth: 0.5)
+                    tooltip(steps[index])
+                        .fixedSize()
+                        .frame(width: geo.size.width,
+                               alignment: Alignment(
+                                   horizontal: alignmentFor(hoverX: stepX * CGFloat(index),
+                                                            width: geo.size.width),
+                                   vertical: .top))
+                }
+            }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    guard stepX > 0 else { return }
+                    hoverIndex = min(max(Int((location.x / stepX).rounded()), 0),
+                                     count - 1)
+                case .ended:
+                    hoverIndex = nil
+                }
             }
         }
+    }
+
+    private func alignmentFor(hoverX: CGFloat, width: CGFloat) -> HorizontalAlignment {
+        hoverX < width * 0.5 ? .leading : .trailing
+    }
+
+    private func tooltip(_ step: Step) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(step.title)
+                .font(.caption2.monospacedDigit()).foregroundColor(.secondary)
+            ForEach(Array(step.lines.enumerated()), id: \.offset) { _, line in
+                HStack(spacing: 4) {
+                    Circle().fill(line.0).frame(width: 5, height: 5)
+                    Text(line.1)
+                        .font(.caption2.monospacedDigit())
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.95))
+                .overlay(RoundedRectangle(cornerRadius: 4)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
+        )
+        .padding(.horizontal, 2)
+        .padding(.vertical, 1)
     }
 }
 
@@ -516,10 +580,12 @@ private struct StatsView: View {
             Text(NSLocalizedString("StatsView.byHour.label",
                                   comment: "By hour"))
                 .font(.caption).foregroundColor(.secondary)
-            TBLineChart(series: [
-                TBLineChart.Series(color: tbColor(.work), values: hourly.work),
-                TBLineChart.Series(color: .blue, values: hourly.rest),
-            ])
+            TBLineChart(
+                series: [
+                    TBLineChart.Series(color: tbColor(.work), values: hourly.work),
+                    TBLineChart.Series(color: .blue, values: hourly.rest),
+                ],
+                steps: hourSteps(hourly))
             .frame(height: 64)
             TBChartLabels(labels: ["0", "6", "12", "18", "24"])
         }
@@ -541,10 +607,12 @@ private struct StatsView: View {
                     .font(.caption.monospacedDigit())
                     .foregroundColor(.secondary)
             }
-            TBLineChart(series: [
-                TBLineChart.Series(color: tbColor(.work), values: week.work),
-                TBLineChart.Series(color: .blue, values: week.rest),
-            ])
+            TBLineChart(
+                series: [
+                    TBLineChart.Series(color: tbColor(.work), values: week.work),
+                    TBLineChart.Series(color: .blue, values: week.rest),
+                ],
+                steps: weekSteps(week))
             .frame(height: 56)
             TBChartLabels(labels: week.labels)
         }
@@ -574,6 +642,49 @@ private struct StatsView: View {
                 .padding(.trailing, 2)
             }
             .frame(maxHeight: 90)
+        }
+    }
+
+    /* Tooltip details for each hour of the selected day */
+    private func hourSteps(_ hourly: (work: [Double], rest: [Double])) -> [TBLineChart.Step] {
+        let workLabel = NSLocalizedString("StatsView.work.label", comment: "Work")
+        let breaksLabel = NSLocalizedString("StatsView.breaks.label", comment: "Breaks")
+        return (0 ..< 24).map { hour in
+            let start = String(format: "%02d:00", hour)
+            let step = TBLineChart.Step(
+                title: start + " – " + String(format: "%02d:00", (hour + 1) % 24),
+                lines: [
+                    (tbColor(.work), workLabel + " " + tbFormatHM(hourly.work[hour] * 60)),
+                    (.blue, breaksLabel + " " + tbFormatHM(hourly.rest[hour] * 60)),
+                ])
+            return step
+        }
+    }
+
+    /* Tooltip details for each day of the last seven */
+    private func weekSteps(_ week: (work: [Double], rest: [Double],
+                                    workTotal: TimeInterval, restTotal: TimeInterval,
+                                    labels: [String])) -> [TBLineChart.Step] {
+        let workLabel = NSLocalizedString("StatsView.work.label", comment: "Work")
+        let breaksLabel = NSLocalizedString("StatsView.breaks.label", comment: "Breaks")
+        let ofWeek = NSLocalizedString("StatsView.ofWeek.label", comment: "of week")
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: selectedDate)
+        return (0 ..< 7).map { i in
+            let day = calendar.date(byAdding: .day, value: -(6 - i), to: today) ?? today
+            let dateLabel = tbDayFormatter.string(from: day)
+            let share = week.workTotal > 0
+                ? " (" + String(Int((week.work[i] * 60 / week.workTotal * 100).rounded()))
+                    + "% " + ofWeek + ")"
+                : ""
+            let step = TBLineChart.Step(
+                title: dateLabel,
+                lines: [
+                    (tbColor(.work),
+                     workLabel + " " + tbFormatHM(week.work[i] * 60) + share),
+                    (.blue, breaksLabel + " " + tbFormatHM(week.rest[i] * 60)),
+                ])
+            return step
         }
     }
 

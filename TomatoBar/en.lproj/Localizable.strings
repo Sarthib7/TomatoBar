@@ -52,3 +52,4 @@
 "StatsView.byHour.label" = "By hour";
 "StatsView.lastDays.label" = "Last 7 days";
 "StatsView.breaks.label" = "Breaks";
+"StatsView.ofWeek.label" = "of week";

@@ -52,3 +52,4 @@
 "StatsView.byHour.label" = "시간대별";
 "StatsView.lastDays.label" = "최근 7일";
 "StatsView.breaks.label" = "휴식";
+"StatsView.ofWeek.label" = "주 대비";

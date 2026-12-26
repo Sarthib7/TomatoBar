@@ -52,3 +52,4 @@
 "StatsView.byHour.label" = "按小时";
 "StatsView.lastDays.label" = "最近 7 天";
 "StatsView.breaks.label" = "休息";
+"StatsView.ofWeek.label" = "占本周";
