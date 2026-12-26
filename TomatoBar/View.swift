@@ -572,6 +572,8 @@ struct TBPopoverView: View {
             .labelsHidden()
             .frame(maxWidth: .infinity)
             .pickerStyle(.segmented)
+            /* Four tabs are 304pt wide at regular size on macOS 27 and overflow the popover */
+            .controlSize(.small)
 
             GroupBox {
                 if #available(macOS 13.0, *) {
@@ -659,7 +661,7 @@ struct TBPopoverView: View {
     /* macOS 26 controls are larger; at 240pt rows overflow and labels truncate */
     private var popoverWidth: CGFloat {
         if #available(macOS 26.0, *) {
-            return 280
+            return 300
         }
         return 240
     }
