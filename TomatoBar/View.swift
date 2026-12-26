@@ -505,20 +505,38 @@ struct TBPopoverView: View {
 
     private var startLabel = NSLocalizedString("TBPopoverView.start.label", comment: "Start label")
     private var stopLabel = NSLocalizedString("TBPopoverView.stop.label", comment: "Stop label")
+    private var startRestLabel = NSLocalizedString("TBPopoverView.startRest.label", comment: "Start rest label")
+    private var startWorkLabel = NSLocalizedString("TBPopoverView.startWork.label", comment: "Start work label")
+    private var breakNowLabel = NSLocalizedString("TBPopoverView.breakNow.label", comment: "Break now label")
+    private var workNowLabel = NSLocalizedString("TBPopoverView.workNow.label", comment: "Work now label")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                timer.startStop()
+                switch timer.phase {
+                case .idle, .work, .rest:
+                    timer.startStop()
+                case .awaitingRest:
+                    timer.startRest()
+                case .awaitingWork:
+                    timer.startWork()
+                }
                 TBStatusItem.shared.closePopover(nil)
             } label: {
                 Group {
-                    if timer.timer == nil {
+                    switch timer.phase {
+                    case .idle:
                         Text(startLabel)
-                    } else if buttonHovered {
-                        Text(stopLabel)
-                    } else {
-                        TimerLabel(display: timer.display)
+                    case .work, .rest:
+                        if buttonHovered {
+                            Text(stopLabel)
+                        } else {
+                            TimerLabel(display: timer.display)
+                        }
+                    case .awaitingRest:
+                        Text(startRestLabel)
+                    case .awaitingWork:
+                        Text(startWorkLabel)
                     }
                 }
                 /*
@@ -533,8 +551,13 @@ struct TBPopoverView: View {
             .onHover { over in
                 buttonHovered = over
             }
+            .onChange(of: timer.phase) { _ in
+                buttonHovered = false
+            }
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
+
+            secondaryButton
 
             Picker("", selection: $activeChildView) {
                 Text(NSLocalizedString("TBPopoverView.intervals.label",
@@ -602,6 +625,35 @@ struct TBPopoverView: View {
         }
         .padding(12)
         .frame(width: popoverWidth)
+    }
+
+    @ViewBuilder
+    private var secondaryButton: some View {
+        switch timer.phase {
+        case .work:
+            Button {
+                timer.takeBreakNow()
+                TBStatusItem.shared.closePopover(nil)
+            } label: {
+                Text(breakNowLabel).frame(maxWidth: .infinity)
+            }
+        case .rest:
+            Button {
+                timer.skipRest()
+                TBStatusItem.shared.closePopover(nil)
+            } label: {
+                Text(workNowLabel).frame(maxWidth: .infinity)
+            }
+        case .awaitingRest, .awaitingWork:
+            Button {
+                timer.startStop()
+                TBStatusItem.shared.closePopover(nil)
+            } label: {
+                Text(stopLabel).frame(maxWidth: .infinity)
+            }
+        case .idle:
+            EmptyView()
+        }
     }
 
     /* macOS 26 controls are larger; at 240pt rows overflow and labels truncate */

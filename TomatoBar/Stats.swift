@@ -10,13 +10,14 @@ import SwiftUI
  * transitions, split at local midnight and aggregated per day.
  */
 
-/* Minimal decodable view of a single TBLogEventTransition line.
+/* Minimal decodable view of a single log line.
  * Other event types (e.g. "appstart") decode too but are filtered by `type`. */
 private struct TBRawEvent: Decodable {
     let type: String
     let timestamp: Date
     let fromState: String?
     let toState: String?
+    let restType: String?
 }
 
 enum TBIntervalKind {
@@ -66,8 +67,9 @@ enum TBStatsParser {
 
     static func parse(workLen: Int, shortLen: Int, longLen: Int,
                       now: Date = Date(),
-                      calendar: Calendar = .current) -> ParseResult {
-        guard let url = logFileURL else {
+                      calendar: Calendar = .current,
+                      logURL: URL? = TBStatsParser.logFileURL) -> ParseResult {
+        guard let url = logURL else {
             return ParseResult(days: [], fileMissing: true, readFailed: false)
         }
         if !FileManager.default.fileExists(atPath: url.path) {
@@ -80,18 +82,18 @@ enum TBStatsParser {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .secondsSince1970 // mirrors TBLogger
 
-        var transitions: [TBRawEvent] = []
+        var events: [TBRawEvent] = []
         for line in contents.split(separator: "\n") {
             /* Decode each line independently so a partial trailing line
              * (crash mid-write) or any bad line is skipped, not fatal. */
             guard let data = line.data(using: .utf8),
                   let event = try? decoder.decode(TBRawEvent.self, from: data),
-                  event.type == "transition" else { continue }
-            transitions.append(event)
+                  event.type == "transition" || event.type == "reststart" else { continue }
+            events.append(event)
         }
-        transitions.sort { $0.timestamp < $1.timestamp }
+        events.sort { $0.timestamp < $1.timestamp }
 
-        let intervals = reconstruct(transitions: transitions,
+        let intervals = reconstruct(events: events,
                                     workLen: workLen, shortLen: shortLen,
                                     longLen: longLen, now: now)
         let split = intervals.flatMap { splitAtMidnight($0, calendar: calendar) }
@@ -99,34 +101,80 @@ enum TBStatsParser {
         return ParseResult(days: days, fileMissing: false, readFailed: false)
     }
 
-    /* Forward pass: any new toState transition closes the interval that was
-     * open (its fromState), implementing "pair with the next fromState==…". */
-    private static func reconstruct(transitions: [TBRawEvent],
+    /* Confirmation waiting states still belong to the phase that just ended:
+     * waiting for rest confirmation counts as work, waiting for work
+     * confirmation counts as rest. */
+    private static func logicalState(_ state: String) -> String? {
+        switch state {
+        case "work", "awaitingRest": return "work"
+        case "rest", "awaitingWork": return "rest"
+        default: return nil // idle
+        }
+    }
+
+    private static func restKind(_ raw: String?) -> TBIntervalKind? {
+        switch raw {
+        case "short": return .shortRest
+        case "long": return .longRest
+        default: return nil
+        }
+    }
+
+    /* Forward pass: a transition to the other logical phase closes the open
+     * interval; transitions that stay in the same phase (work -> awaitingRest,
+     * rest -> awaitingWork) keep it open so the waiting time is included. */
+    private static func reconstruct(events: [TBRawEvent],
                                     workLen: Int, shortLen: Int, longLen: Int,
                                     now: Date) -> [TBInterval] {
         var result: [TBInterval] = []
         var openState: String? // "work" or "rest"
         var openStart: Date?
+        var openRestKind: TBIntervalKind?
+        var pendingRestKind: TBIntervalKind?
 
         func close(at end: Date, openEnded: Bool) {
             guard let state = openState, let start = openStart, end > start else {
-                openState = nil; openStart = nil; return
+                openState = nil; openStart = nil; openRestKind = nil; return
             }
-            let kind = classify(state: state, duration: end.timeIntervalSince(start),
+            let kind: TBIntervalKind
+            if state == "work" {
+                kind = .work
+            } else if let openRestKind {
+                kind = openRestKind
+            } else {
+                kind = classify(state: state, duration: end.timeIntervalSince(start),
                                 shortLen: shortLen, longLen: longLen)
+            }
             result.append(TBInterval(kind: kind, start: start, end: end,
                                      isOpenEnded: openEnded,
                                      continuesFromPrevDay: false,
                                      continuesToNextDay: false))
-            openState = nil; openStart = nil
+            openState = nil; openStart = nil; openRestKind = nil
         }
 
-        for t in transitions {
-            guard let to = t.toState else { continue }
-            close(at: t.timestamp, openEnded: false)
-            if to == "work" || to == "rest" {
-                openState = to
-                openStart = t.timestamp
+        for event in events {
+            if event.type == "reststart" {
+                if let kind = restKind(event.restType) {
+                    /* The event can land before or after its opening transition. */
+                    if openState == "rest", openRestKind == nil {
+                        openRestKind = kind
+                    } else {
+                        pendingRestKind = kind
+                    }
+                }
+                continue
+            }
+            guard event.type == "transition", let to = event.toState else { continue }
+            let logical = logicalState(to)
+            if logical == openState { continue }
+            close(at: event.timestamp, openEnded: false)
+            if let logical {
+                openState = logical
+                openStart = event.timestamp
+                if logical == "rest" {
+                    openRestKind = pendingRestKind
+                    pendingRestKind = nil
+                }
             }
         }
 

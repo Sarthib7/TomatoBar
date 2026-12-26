@@ -38,3 +38,9 @@
 "StatsView.work.label" = "Work";
 "StatsView.shortRest.label" = "Short break";
 "StatsView.longRest.label" = "Long break";
+"TBPopoverView.startRest.label" = "Start rest";
+"TBPopoverView.startWork.label" = "Start work";
+"TBPopoverView.breakNow.label" = "Break now";
+"TBPopoverView.workNow.label" = "Work now";
+"TBTimer.awaitingRest.title" = "Rest?";
+"TBTimer.awaitingWork.title" = "Work?";

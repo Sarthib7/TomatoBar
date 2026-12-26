@@ -38,3 +38,9 @@
 "StatsView.work.label" = "작업";
 "StatsView.shortRest.label" = "짧은 휴식";
 "StatsView.longRest.label" = "긴 휴식";
+"TBPopoverView.startRest.label" = "휴식 시작";
+"TBPopoverView.startWork.label" = "작업 시작";
+"TBPopoverView.breakNow.label" = "지금 휴식";
+"TBPopoverView.workNow.label" = "지금 작업";
+"TBTimer.awaitingRest.title" = "휴식?";
+"TBTimer.awaitingWork.title" = "작업?";

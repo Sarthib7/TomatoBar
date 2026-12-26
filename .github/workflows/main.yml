@@ -31,6 +31,11 @@ jobs:
         with:
           xcode-version: latest-stable
 
+      - name: Run stats parser tests
+        run: |
+          xcrun swiftc TomatoBar/Stats.swift Tests/StatsParserTests/main.swift -o /tmp/statstests
+          /tmp/statstests
+
       - name: Set version for tag
         if: github.ref_type == 'tag'
         run: echo "version=$(git describe --tags --match 'v*')" >> $GITHUB_ENV

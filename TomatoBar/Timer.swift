@@ -28,53 +28,72 @@ class TBTimer: ObservableObject {
     private var minutesFormatter = DateComponentsFormatter()
     private var secondsFormatter = DateComponentsFormatter()
     @Published var timer: DispatchSourceTimer?
+    @Published private(set) var phase: TBStateMachineStates = .idle
+    private var pingTimer: DispatchSourceTimer?
 
     init() {
         /*
          * State diagram
          *
-         *                 start/stop
-         *       +--------------+-------------+
-         *       |              |             |
-         *       |  start/stop  |  timerFired |
-         *       V    |         |    |        |
-         * +--------+ |  +--------+  | +--------+
-         * | idle   |--->| work   |--->| rest   |
-         * +--------+    +--------+    +--------+
-         *   A                  A        |    |
-         *   |                  |        |    |
-         *   |                  +--------+    |
-         *   |  timerFired (!stopAfterBreak)  |
-         *   |             skipRest           |
-         *   |                                |
-         *   +--------------------------------+
-         *      timerFired (stopAfterBreak)
+         *               startStop
+         *       +-------+------+-------+
+         *       |              |       |
+         *       |              v       | startStop / stopAfterBreak
+         *       |           +--------+ |
+         *       |           |  work  | |
+         *       |           +--------+ |
+         *       |     timerFired |  ^  | takeBreakNow
+         *       |                v  |  |
+         *       |        +---------------+         startRest        +--------+
+         *       |        | awaitingRest  |------------------------>|  rest  |
+         *       |        +---------------+                         +--------+
+         *       |                | startStop                        |     ^
+         *       |                v                    timerFired    |     | skipRest
+         *       |              +------+          +----------------> v     |
+         *       |              | idle |          |            +--------------+
+         *       |              +------+          |            | awaitingWork |
+         *       |                ^               |            +--------------+
+         *       |                | startStop     |                   |
+         *       |                +---------------+                   | startWork
+         *       |                                                    v
+         *       +---------------------------------------------------> work
          *
          */
         stateMachine.addRoutes(event: .startStop, transitions: [
-            .idle => .work, .work => .idle, .rest => .idle,
+            .idle => .work,
+            .work => .idle,
+            .awaitingRest => .idle,
+            .rest => .idle,
+            .awaitingWork => .idle,
         ])
-        stateMachine.addRoutes(event: .timerFired, transitions: [.work => .rest])
+        stateMachine.addRoutes(event: .timerFired, transitions: [.work => .awaitingRest])
         stateMachine.addRoutes(event: .timerFired, transitions: [.rest => .idle]) { _ in
             self.stopAfterBreak
         }
-        stateMachine.addRoutes(event: .timerFired, transitions: [.rest => .work]) { _ in
+        stateMachine.addRoutes(event: .timerFired, transitions: [.rest => .awaitingWork]) { _ in
             !self.stopAfterBreak
         }
+        stateMachine.addRoutes(event: .takeBreakNow, transitions: [.work => .rest])
         stateMachine.addRoutes(event: .skipRest, transitions: [.rest => .work])
+        stateMachine.addRoutes(event: .startRest, transitions: [.awaitingRest => .rest])
+        stateMachine.addRoutes(event: .startWork, transitions: [.awaitingWork => .work])
 
         /*
          * "Finish" handlers are called when time interval ended
          * "End"    handlers are called when time interval ended or was cancelled
          */
         stateMachine.addAnyHandler(.any => .work, handler: onWorkStart)
+        stateMachine.addAnyHandler(.work => .awaitingRest, order: 0, handler: onWorkFinish)
         stateMachine.addAnyHandler(.work => .rest, order: 0, handler: onWorkFinish)
         stateMachine.addAnyHandler(.work => .any, order: 1, handler: onWorkEnd)
+        stateMachine.addAnyHandler(.any => .awaitingRest, handler: onAwaitingRestStart)
         stateMachine.addAnyHandler(.any => .rest, handler: onRestStart)
-        stateMachine.addAnyHandler(.rest => .work, handler: onRestFinish)
+        stateMachine.addAnyHandler(.any => .awaitingWork, handler: onAwaitingWorkStart)
         stateMachine.addAnyHandler(.any => .idle, handler: onIdleStart)
-        stateMachine.addAnyHandler(.any => .any, handler: { ctx in
+        stateMachine.addAnyHandler(.any => .any, order: 100, handler: { ctx in
+            self.phase = ctx.toState
             logger.append(event: TBLogEventTransition(fromContext: ctx))
+            self.updateTimeLeft()
         })
 
         stateMachine.addErrorHandler { ctx in fatalError("state machine context: <\(ctx)>") }
@@ -134,7 +153,34 @@ class TBTimer: ObservableObject {
         stateMachine <-! .skipRest
     }
 
+    func takeBreakNow() {
+        stateMachine <-! .takeBreakNow
+    }
+
+    func startRest() {
+        stateMachine <-! .startRest
+    }
+
+    func startWork() {
+        stateMachine <-! .startWork
+    }
+
     func updateTimeLeft() {
+        switch phase {
+        case .awaitingRest:
+            TBStatusItem.shared.setTitle(title: NSLocalizedString("TBTimer.awaitingRest.title",
+                                                                  comment: "Rest prompt"))
+            return
+        case .awaitingWork:
+            TBStatusItem.shared.setTitle(title: NSLocalizedString("TBTimer.awaitingWork.title",
+                                                                  comment: "Work prompt"))
+            return
+        case .idle:
+            TBStatusItem.shared.setTitle(title: nil)
+            return
+        default:
+            break
+        }
         /* No timer has run yet (e.g. a setting was toggled right after launch) */
         guard finishTime != nil else { return }
         display.timeLeftString = timerFormatter.string(from: Date(), to: finishTime)!
@@ -156,19 +202,44 @@ class TBTimer: ObservableObject {
     }
 
     private func startTimer(seconds: Int) {
+        stopTimer()
         finishTime = Date().addingTimeInterval(TimeInterval(seconds))
 
         let queue = DispatchQueue(label: "Timer")
-        timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-        timer!.schedule(deadline: .now(), repeating: .seconds(1), leeway: .never)
-        timer!.setEventHandler(handler: onTimerTick)
-        timer!.setCancelHandler(handler: onTimerCancel)
-        timer!.resume()
+        let newTimer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+        newTimer.schedule(deadline: .now(), repeating: .seconds(1), leeway: .never)
+        newTimer.setEventHandler(handler: onTimerTick)
+        newTimer.setCancelHandler(handler: onTimerCancel)
+        timer = newTimer
+        newTimer.resume()
     }
 
     private func stopTimer() {
-        timer!.cancel()
+        timer?.cancel()
         timer = nil
+    }
+
+    private func startPinging() {
+        stopPinging()
+        player.playDing()
+        let queue = DispatchQueue(label: "PingTimer")
+        let newTimer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+        newTimer.schedule(deadline: .now() + .seconds(5), repeating: .seconds(5), leeway: .milliseconds(100))
+        newTimer.setEventHandler { [weak self] in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.phase == .awaitingRest || self.phase == .awaitingWork {
+                    self.player.playDing()
+                }
+            }
+        }
+        newTimer.resume()
+        pingTimer = newTimer
+    }
+
+    private func stopPinging() {
+        pingTimer?.cancel()
+        pingTimer = nil
     }
 
     private func onTimerTick() {
@@ -197,12 +268,20 @@ class TBTimer: ObservableObject {
     }
 
     private func onNotificationAction(action: TBNotification.Action) {
-        if action == .skipRest, stateMachine.state == .rest {
-            skipRest()
+        switch action {
+        case .startRest:
+            if stateMachine.state == .awaitingRest {
+                startRest()
+            }
+        case .startWork:
+            if stateMachine.state == .awaitingWork {
+                startWork()
+            }
         }
     }
 
     private func onWorkStart(context _: TBStateMachine.Context) {
+        stopPinging()
         TBStatusItem.shared.setIcon(name: .work)
         player.playWindup()
         player.startTicking()
@@ -211,45 +290,57 @@ class TBTimer: ObservableObject {
 
     private func onWorkFinish(context _: TBStateMachine.Context) {
         consecutiveWorkIntervals += 1
-        player.playDing()
+        stopTimer()
     }
 
     private func onWorkEnd(context _: TBStateMachine.Context) {
         player.stopTicking()
     }
 
-    private func onRestStart(context _: TBStateMachine.Context) {
-        var body = NSLocalizedString("TBTimer.onRestStart.short.body", comment: "Short break body")
-        var length = shortRestIntervalLength
-        var imgName = NSImage.Name.shortRest
-        if consecutiveWorkIntervals >= workIntervalsInSet {
-            body = NSLocalizedString("TBTimer.onRestStart.long.body", comment: "Long break body")
-            length = longRestIntervalLength
-            imgName = .longRest
-            consecutiveWorkIntervals = 0
-        }
+    private func onAwaitingRestStart(context _: TBStateMachine.Context) {
+        let isLong = consecutiveWorkIntervals >= workIntervalsInSet
+        let body = isLong
+            ? NSLocalizedString("TBTimer.onRestStart.long.body", comment: "Long break body")
+            : NSLocalizedString("TBTimer.onRestStart.short.body", comment: "Short break body")
         notificationCenter.send(
             title: NSLocalizedString("TBTimer.onRestStart.title", comment: "Time's up title"),
             body: body,
-            category: .restStarted
+            category: .workFinished
         )
+        startPinging()
+    }
+
+    private func onRestStart(context _: TBStateMachine.Context) {
+        stopPinging()
+        let isLong = consecutiveWorkIntervals >= workIntervalsInSet
+        let length: Int
+        let imgName: NSImage.Name
+        if isLong {
+            length = longRestIntervalLength
+            imgName = .longRest
+            consecutiveWorkIntervals = 0
+        } else {
+            length = shortRestIntervalLength
+            imgName = .shortRest
+        }
+        logger.append(event: TBLogEventRestStart(isLong: isLong))
         TBStatusItem.shared.setIcon(name: imgName)
         startTimer(seconds: length * 60)
     }
 
-    private func onRestFinish(context ctx: TBStateMachine.Context) {
-        if ctx.event == .skipRest {
-            return
-        }
+    private func onAwaitingWorkStart(context _: TBStateMachine.Context) {
+        stopTimer()
         notificationCenter.send(
             title: NSLocalizedString("TBTimer.onRestFinish.title", comment: "Break is over title"),
             body: NSLocalizedString("TBTimer.onRestFinish.body", comment: "Break is over body"),
             category: .restFinished
         )
+        startPinging()
     }
 
     private func onIdleStart(context _: TBStateMachine.Context) {
         stopTimer()
+        stopPinging()
         TBStatusItem.shared.setIcon(name: .idle)
         consecutiveWorkIntervals = 0
     }

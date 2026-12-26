@@ -26,6 +26,17 @@ class TBLogEventTransition: TBLogEvent {
     }
 }
 
+class TBLogEventRestStart: TBLogEvent {
+    internal let type = "reststart"
+    internal let timestamp: Date = Date()
+
+    private let restType: String
+
+    init(isLong: Bool) {
+        restType = isLong ? "long" : "short"
+    }
+}
+
 class TBLogEventSoundLoadError: TBLogEvent {
     internal let type = "soundloaderror"
     internal let timestamp: Date = Date()
