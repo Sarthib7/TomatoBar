@@ -26,6 +26,30 @@ class TBLogEventTransition: TBLogEvent {
     }
 }
 
+class TBLogEventRestStart: TBLogEvent {
+    internal let type = "reststart"
+    internal let timestamp: Date = Date()
+
+    private let restType: String
+
+    init(isLong: Bool) {
+        restType = isLong ? "long" : "short"
+    }
+}
+
+class TBLogEventSoundLoadError: TBLogEvent {
+    internal let type = "soundloaderror"
+    internal let timestamp: Date = Date()
+
+    private let sound: String
+    private let error: String
+
+    init(sound: TBSound, error: Error) {
+        self.sound = sound.rawValue
+        self.error = "\(error)"
+    }
+}
+
 private let logFileName = "TomatoBar.log"
 private let lineEnd = "\n".data(using: .utf8)!
 

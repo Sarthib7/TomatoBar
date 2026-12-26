@@ -1,51 +1,92 @@
 import KeyboardShortcuts
 import LaunchAtLogin
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension KeyboardShortcuts.Name {
     static let startStopTimer = Self("startStopTimer")
 }
 
+private extension Binding where Value == Int {
+    func clamped(to range: ClosedRange<Int>) -> Binding<Int> {
+        Binding {
+            wrappedValue
+        } set: { newValue in
+            wrappedValue = Swift.min(Swift.max(newValue, range.lowerBound), range.upperBound)
+        }
+    }
+}
+
+private struct NumericStepperRow: View {
+    let title: String
+    let suffix: String?
+    let range: ClosedRange<Int>
+    @Binding var value: Int
+
+    private var formatter: NumberFormatter {
+        let formatter = NumberFormatter()
+        formatter.allowsFloats = false
+        formatter.minimum = NSNumber(value: range.lowerBound)
+        formatter.maximum = NSNumber(value: range.upperBound)
+        formatter.numberStyle = .none
+        return formatter
+    }
+
+    private var validatedValue: Binding<Int> {
+        $value.clamped(to: range)
+    }
+
+    var body: some View {
+        Stepper(value: validatedValue, in: range) {
+            HStack {
+                Text(title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 3) {
+                    TextField("", value: validatedValue, formatter: formatter)
+                        .multilineTextAlignment(.trailing)
+                        .font(.system(.body).monospacedDigit())
+                        .frame(width: 32)
+                    if let suffix {
+                        Text(suffix)
+                    }
+                }
+                .accessibilityLabel(title)
+            }
+        }
+    }
+}
+
 private struct IntervalsView: View {
     @EnvironmentObject var timer: TBTimer
     private var minStr = NSLocalizedString("IntervalsView.min", comment: "min")
+    private var minSuffix: String {
+        String.localizedStringWithFormat(minStr, 0).replacingOccurrences(of: "0", with: "").trimmingCharacters(in: .whitespaces)
+    }
 
     var body: some View {
         VStack {
-            Stepper(value: $timer.workIntervalLength, in: 1 ... 60) {
-                HStack {
-                    Text(NSLocalizedString("IntervalsView.workIntervalLength.label",
-                                           comment: "Work interval label"))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(String.localizedStringWithFormat(minStr, timer.workIntervalLength))
-                }
-            }
-            Stepper(value: $timer.shortRestIntervalLength, in: 1 ... 60) {
-                HStack {
-                    Text(NSLocalizedString("IntervalsView.shortRestIntervalLength.label",
-                                           comment: "Short rest interval label"))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(String.localizedStringWithFormat(minStr, timer.shortRestIntervalLength))
-                }
-            }
-            Stepper(value: $timer.longRestIntervalLength, in: 1 ... 60) {
-                HStack {
-                    Text(NSLocalizedString("IntervalsView.longRestIntervalLength.label",
-                                           comment: "Long rest interval label"))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(String.localizedStringWithFormat(minStr, timer.longRestIntervalLength))
-                }
-            }
+            NumericStepperRow(title: NSLocalizedString("IntervalsView.workIntervalLength.label",
+                                                       comment: "Work interval label"),
+                              suffix: minSuffix,
+                              range: 1 ... 60,
+                              value: $timer.workIntervalLength)
+            NumericStepperRow(title: NSLocalizedString("IntervalsView.shortRestIntervalLength.label",
+                                                       comment: "Short rest interval label"),
+                              suffix: minSuffix,
+                              range: 0 ... 60,
+                              value: $timer.shortRestIntervalLength)
+            NumericStepperRow(title: NSLocalizedString("IntervalsView.longRestIntervalLength.label",
+                                                       comment: "Long rest interval label"),
+                              suffix: minSuffix,
+                              range: 1 ... 60,
+                              value: $timer.longRestIntervalLength)
             .help(NSLocalizedString("IntervalsView.longRestIntervalLength.help",
                                     comment: "Long rest interval hint"))
-            Stepper(value: $timer.workIntervalsInSet, in: 1 ... 10) {
-                HStack {
-                    Text(NSLocalizedString("IntervalsView.workIntervalsInSet.label",
-                                           comment: "Work intervals in a set label"))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(timer.workIntervalsInSet)")
-                }
-            }
+            NumericStepperRow(title: NSLocalizedString("IntervalsView.workIntervalsInSet.label",
+                                                       comment: "Work intervals per set label"),
+                              suffix: nil,
+                              range: 1 ... 10,
+                              value: $timer.workIntervalsInSet)
             .help(NSLocalizedString("IntervalsView.workIntervalsInSet.help",
                                     comment: "Work intervals in set hint"))
             Spacer().frame(minHeight: 0)
@@ -56,7 +97,6 @@ private struct IntervalsView: View {
 
 private struct SettingsView: View {
     @EnvironmentObject var timer: TBTimer
-    @ObservedObject private var launchAtLogin = LaunchAtLogin.observable
 
     var body: some View {
         VStack {
@@ -78,7 +118,17 @@ private struct SettingsView: View {
                 .onChange(of: timer.showTimerInMenuBar) { _ in
                     timer.updateTimeLeft()
                 }
-            Toggle(isOn: $launchAtLogin.isEnabled) {
+            Toggle(isOn: $timer.showSecondsInMenuBar) {
+                Text(NSLocalizedString("SettingsView.showSecondsInMenuBar.label",
+                                       comment: "Show seconds in menu bar label"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.switch)
+                .padding(.leading, 16)
+                .disabled(!timer.showTimerInMenuBar)
+                .onChange(of: timer.showSecondsInMenuBar) { _ in
+                    timer.updateTimeLeft()
+                }
+            LaunchAtLogin.Toggle {
                 Text(NSLocalizedString("SettingsView.launchAtLogin.label",
                                        comment: "Launch at login label"))
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -92,41 +142,360 @@ private struct SettingsView: View {
 private struct VolumeSlider: View {
     @Binding var volume: Double
 
+    private var level: Int {
+        Int((volume * 5).rounded())
+    }
+
     var body: some View {
-        Slider(value: $volume, in: 0...2) {
-            Text(String(format: "%.1f", volume))
-        }.gesture(TapGesture(count: 2).onEnded({
-            volume = 1.0
-        }))
+        /* Shown as 0-10; 5 is the sound's natural loudness */
+        HStack(spacing: 4) {
+            /* Fixed widths so the track doesn't shift with the icon or between 9 and 10 */
+            Image(systemName: level == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                .foregroundColor(.secondary)
+                .frame(width: 20, alignment: .leading)
+                .accessibilityHidden(true)
+            Text("\(level)")
+                .frame(width: 20, alignment: .center)
+            Slider(value: $volume, in: 0...2, step: 0.2)
+                .labelsHidden()
+                .gesture(TapGesture(count: 2).onEnded({
+                    volume = 1.0
+                }))
+        }
+    }
+}
+
+private struct SoundRow: View {
+    @EnvironmentObject var player: TBPlayer
+    let sound: TBSound
+    let label: String
+    @Binding var volume: Double
+
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.audio]
+        panel.directoryURL = player.customSoundURL(sound)?.deletingLastPathComponent()
+            ?? URL(fileURLWithPath: "/System/Library/Sounds")
+        if TBStatusItem.shared.runModalKeepingPopover(panel) == .OK, let url = panel.url {
+            player.setCustomSound(sound, url: url)
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(label)
+                Spacer()
+                Text(player.customSoundNames[sound] ??
+                     NSLocalizedString("SoundsView.defaultSound.label", comment: "Default sound name"))
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .foregroundColor(.secondary)
+                if player.customSoundNames[sound] != nil {
+                    Button {
+                        player.resetSound(sound)
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                    }
+                    .buttonStyle(.borderless)
+                    .help(NSLocalizedString("SoundsView.resetSound.help", comment: "Use default sound hint"))
+                    .accessibilityLabel(NSLocalizedString("SoundsView.resetSound.help",
+                                                          comment: "Use default sound hint"))
+                }
+                Button {
+                    chooseFile()
+                } label: {
+                    Image(systemName: "folder")
+                }
+                .buttonStyle(.borderless)
+                .help(NSLocalizedString("SoundsView.chooseSound.help", comment: "Choose sound file hint"))
+                .accessibilityLabel(NSLocalizedString("SoundsView.chooseSound.help",
+                                                      comment: "Choose sound file hint"))
+            }
+            VolumeSlider(volume: $volume)
+        }
     }
 }
 
 private struct SoundsView: View {
     @EnvironmentObject var player: TBPlayer
 
-    private var columns = [
-        GridItem(.flexible()),
-        GridItem(.fixed(110))
-    ]
-
     var body: some View {
-        LazyVGrid(columns: columns, alignment: .leading, spacing: 4) {
-            Text(NSLocalizedString("SoundsView.isWindupEnabled.label",
-                                   comment: "Windup label"))
-            VolumeSlider(volume: $player.windupVolume)
-            Text(NSLocalizedString("SoundsView.isDingEnabled.label",
-                                   comment: "Ding label"))
-            VolumeSlider(volume: $player.dingVolume)
-            Text(NSLocalizedString("SoundsView.isTickingEnabled.label",
-                                   comment: "Ticking label"))
-            VolumeSlider(volume: $player.tickingVolume)
-        }.padding(4)
+        VStack(spacing: 8) {
+            SoundRow(sound: .windup,
+                     label: NSLocalizedString("SoundsView.isWindupEnabled.label",
+                                              comment: "Windup label"),
+                     volume: $player.windupVolume)
+            SoundRow(sound: .ding,
+                     label: NSLocalizedString("SoundsView.isDingEnabled.label",
+                                              comment: "Ding label"),
+                     volume: $player.dingVolume)
+            SoundRow(sound: .ticking,
+                     label: NSLocalizedString("SoundsView.isTickingEnabled.label",
+                                              comment: "Ticking label"),
+                     volume: $player.tickingVolume)
+        }
+        .padding(4)
+        .onDisappear {
+            player.stopPreview()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSPopover.didCloseNotification)) { _ in
+            player.stopPreview()
+        }
         Spacer().frame(minHeight: 0)
     }
 }
 
+private func tbColor(_ kind: TBIntervalKind) -> Color {
+    switch kind {
+    case .work: return .accentColor
+    case .shortRest: return .blue
+    case .longRest: return .orange
+    }
+}
+
+private func tbKindLabel(_ kind: TBIntervalKind) -> String {
+    switch kind {
+    case .work:
+        return NSLocalizedString("StatsView.work.label", comment: "Work")
+    case .shortRest:
+        return NSLocalizedString("StatsView.shortRest.label", comment: "Short break")
+    case .longRest:
+        return NSLocalizedString("StatsView.longRest.label", comment: "Long break")
+    }
+}
+
+private let tbHMFormatter: DateComponentsFormatter = {
+    let f = DateComponentsFormatter()
+    f.unitsStyle = .abbreviated
+    f.allowedUnits = [.hour, .minute]
+    return f
+}()
+
+private func tbFormatHM(_ seconds: TimeInterval) -> String {
+    if seconds < 60 { return "0m" }
+    return tbHMFormatter.string(from: seconds) ?? "0m"
+}
+
+private let tbClockFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.timeStyle = .short
+    f.dateStyle = .none
+    return f
+}()
+
+private let tbDayFormatter: DateFormatter = {
+    let f = DateFormatter()
+    f.setLocalizedDateFormatFromTemplate("MMMd")
+    return f
+}()
+
+/* Anything under a minute is treated as "no data" so a just-started or
+ * idle day renders as an empty track instead of a full bar. */
+private let tbMinTracked: TimeInterval = 60
+private let tbTrackColor = Color.primary.opacity(0.08)
+private let tbBarRadius: CGFloat = 3
+
+/* Stacked colored bar over a faint track. The overall fill width is scaled
+ * by `scaleMax` (the busiest recent day) so short days look short and the
+ * longest day fills the bar - they are never normalised to themselves. */
+private struct TBBar: View {
+    /* (color, seconds) in draw order. */
+    let segments: [(Color, TimeInterval)]
+    let scaleMax: TimeInterval
+
+    var body: some View {
+        let total = segments.reduce(0) { $0 + $1.1 }
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                RoundedRectangle(cornerRadius: tbBarRadius).fill(tbTrackColor)
+                if total >= tbMinTracked, scaleMax >= tbMinTracked {
+                    let fillW = geo.size.width
+                        * CGFloat(min(1, total / scaleMax))
+                    HStack(spacing: 0) {
+                        ForEach(Array(segments.enumerated()), id: \.offset) { _, s in
+                            Rectangle().fill(s.0)
+                                .frame(width: total > 0
+                                       ? fillW * CGFloat(s.1 / total) : 0)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: tbBarRadius))
+                }
+            }
+        }
+    }
+}
+
+private struct TBRecentRow: View {
+    let summary: TBDaySummary
+    let scaleMax: TimeInterval
+    let isSelected: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(tbDayFormatter.string(from: summary.day))
+                .font(.caption.monospacedDigit())
+                .foregroundColor(isSelected ? .primary : .secondary)
+                .frame(width: 46, alignment: .leading)
+            TBBar(segments: [(.accentColor, summary.workSeconds)],
+                  scaleMax: scaleMax)
+                .frame(height: 6)
+            Text(tbFormatHM(summary.workSeconds))
+                .font(.caption.monospacedDigit())
+                .foregroundColor(summary.workSeconds >= tbMinTracked
+                                 ? .primary : .secondary)
+                .frame(width: 48, alignment: .trailing)
+        }
+        .padding(.horizontal, 4)
+        .padding(.vertical, 3)
+        .background(
+            RoundedRectangle(cornerRadius: 4)
+                .fill(isSelected ? Color.accentColor.opacity(0.14) : .clear)
+        )
+        .contentShape(Rectangle())
+    }
+}
+
+private struct StatsView: View {
+    @EnvironmentObject var timer: TBTimer
+    @StateObject private var store = TBStatsStore()
+    @State private var selectedDate = Date()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            DatePicker("", selection: $selectedDate,
+                       in: ...Date(), displayedComponents: .date)
+                .datePickerStyle(.field)
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if store.loadError {
+                placeholder("StatsView.error.label")
+            } else if store.days.isEmpty {
+                placeholder("StatsView.empty.label")
+            } else {
+                content
+            }
+
+            Spacer().frame(minHeight: 0)
+        }
+        .padding(6)
+        .onAppear {
+            store.load(workLen: timer.workIntervalLength,
+                       shortLen: timer.shortRestIntervalLength,
+                       longLen: timer.longRestIntervalLength)
+        }
+    }
+
+    private func placeholder(_ key: String) -> some View {
+        VStack {
+            Spacer()
+            Text(NSLocalizedString(key, comment: ""))
+                .font(.caption).foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+            Spacer()
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        let recent = store.recentDays(7)
+        let scaleMax = recent
+            .map { $0.workSeconds + $0.shortRestSeconds + $0.longRestSeconds }
+            .max() ?? 0
+        let workScale = recent.map(\.workSeconds).max() ?? 0
+        let summary = store.summary(for: selectedDate)
+        let selectedDay = Calendar.current.startOfDay(for: selectedDate)
+
+        // Selected day summary
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(alignment: .firstTextBaseline) {
+                Text(NSLocalizedString("StatsView.worked.label",
+                                       comment: "Worked"))
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Text(tbFormatHM(summary.workSeconds))
+                    .font(.system(.title3).monospacedDigit())
+            }
+            TBBar(segments: [(.accentColor, summary.workSeconds),
+                             (.blue, summary.shortRestSeconds),
+                             (.orange, summary.longRestSeconds)],
+                  scaleMax: scaleMax)
+                .frame(height: 7)
+        }
+
+        if summary.intervals.isEmpty {
+            Text(NSLocalizedString("StatsView.noData.label",
+                                   comment: "No activity"))
+                .font(.caption).foregroundColor(.secondary)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .padding(.vertical, 8)
+        } else {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(summary.intervals) { iv in
+                        intervalRow(iv)
+                    }
+                }
+                .padding(.trailing, 2)
+            }
+            .frame(maxHeight: 90)
+        }
+
+        Divider()
+
+        Text(NSLocalizedString("StatsView.recent.label",
+                               comment: "Recent days"))
+            .font(.caption).foregroundColor(.secondary)
+        VStack(spacing: 1) {
+            ForEach(recent) { day in
+                TBRecentRow(summary: day, scaleMax: workScale,
+                            isSelected: day.day == selectedDay)
+                    .onTapGesture { selectedDate = day.day }
+            }
+        }
+    }
+
+    private func intervalRow(_ iv: TBInterval) -> some View {
+        HStack(spacing: 6) {
+            Circle().fill(tbColor(iv.kind)).frame(width: 6, height: 6)
+            Text(tbClockFormatter.string(from: iv.start)
+                 + " – "
+                 + (iv.continuesToNextDay ? "00:00"
+                    : tbClockFormatter.string(from: iv.end)))
+                .font(.caption.monospacedDigit())
+                .fixedSize()
+            Text(tbKindLabel(iv.kind))
+                .font(.caption).foregroundColor(.secondary)
+                .lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 4)
+            if iv.continuesFromPrevDay {
+                Text("↰").font(.caption2).foregroundColor(.secondary)
+            }
+            if iv.continuesToNextDay {
+                Text("↴").font(.caption2).foregroundColor(.secondary)
+            }
+            if iv.isOpenEnded {
+                Text("…").font(.caption2).foregroundColor(.secondary)
+            }
+            Text(tbFormatHM(iv.duration))
+                .font(.caption.monospacedDigit())
+                .foregroundColor(.secondary)
+                .frame(width: 42, alignment: .trailing)
+        }
+    }
+}
+
 private enum ChildView {
-    case intervals, settings, sounds
+    case intervals, settings, sounds, stats
+}
+
+/* The only view observing TBDisplay */
+private struct TimerLabel: View {
+    @ObservedObject var display: TBDisplay
+
+    var body: some View {
+        Text(display.timeLeftString)
+    }
 }
 
 struct TBPopoverView: View {
@@ -136,30 +505,59 @@ struct TBPopoverView: View {
 
     private var startLabel = NSLocalizedString("TBPopoverView.start.label", comment: "Start label")
     private var stopLabel = NSLocalizedString("TBPopoverView.stop.label", comment: "Stop label")
+    private var startRestLabel = NSLocalizedString("TBPopoverView.startRest.label", comment: "Start rest label")
+    private var startWorkLabel = NSLocalizedString("TBPopoverView.startWork.label", comment: "Start work label")
+    private var breakNowLabel = NSLocalizedString("TBPopoverView.breakNow.label", comment: "Break now label")
+    private var workNowLabel = NSLocalizedString("TBPopoverView.workNow.label", comment: "Work now label")
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                timer.startStop()
+                switch timer.phase {
+                case .idle, .work, .rest:
+                    timer.startStop()
+                case .awaitingRest:
+                    timer.startRest()
+                case .awaitingWork:
+                    timer.startWork()
+                }
                 TBStatusItem.shared.closePopover(nil)
             } label: {
-                Text(timer.timer != nil ?
-                     (buttonHovered ? stopLabel : timer.timeLeftString) :
-                        startLabel)
-                    /*
-                      When appearance is set to "Dark" and accent color is set to "Graphite"
-                      "defaultAction" button label's color is set to the same color as the
-                      button, making the button look blank. #24
-                     */
-                    .foregroundColor(Color.white)
-                    .font(.system(.body).monospacedDigit())
-                    .frame(maxWidth: .infinity)
+                Group {
+                    switch timer.phase {
+                    case .idle:
+                        Text(startLabel)
+                    case .work, .rest:
+                        if buttonHovered {
+                            Text(stopLabel)
+                        } else {
+                            TimerLabel(display: timer.display)
+                        }
+                    case .awaitingRest:
+                        Text(startRestLabel)
+                    case .awaitingWork:
+                        Text(startWorkLabel)
+                    }
+                }
+                /*
+                  When appearance is set to "Dark" and accent color is set to "Graphite"
+                  "defaultAction" button label's color is set to the same color as the
+                  button, making the button look blank. #24
+                 */
+                .foregroundColor(Color.white)
+                .font(.system(.body).monospacedDigit())
+                .frame(maxWidth: .infinity)
             }
             .onHover { over in
                 buttonHovered = over
             }
+            .onChange(of: timer.phase) { _ in
+                buttonHovered = false
+            }
             .controlSize(.large)
             .keyboardShortcut(.defaultAction)
+
+            secondaryButton
 
             Picker("", selection: $activeChildView) {
                 Text(NSLocalizedString("TBPopoverView.intervals.label",
@@ -168,19 +566,29 @@ struct TBPopoverView: View {
                                        comment: "Settings label")).tag(ChildView.settings)
                 Text(NSLocalizedString("TBPopoverView.sounds.label",
                                        comment: "Sounds label")).tag(ChildView.sounds)
+                Text(NSLocalizedString("TBPopoverView.stats.label",
+                                       comment: "Stats label")).tag(ChildView.stats)
             }
             .labelsHidden()
             .frame(maxWidth: .infinity)
             .pickerStyle(.segmented)
 
             GroupBox {
-                switch activeChildView {
-                case .intervals:
-                    IntervalsView().environmentObject(timer)
-                case .settings:
-                    SettingsView().environmentObject(timer)
-                case .sounds:
-                    SoundsView().environmentObject(timer.player)
+                if #available(macOS 13.0, *) {
+                    childView(activeChildView)
+                } else {
+                    /*
+                     Popover can't resize before macOS 13, so keep every tab in
+                     the layout to size it to the tallest, showing only the active one
+                     */
+                    ZStack(alignment: .top) {
+                        ForEach([ChildView.intervals, .settings, .sounds, .stats], id: \.self) { child in
+                            childView(child)
+                                .opacity(child == activeChildView ? 1 : 0)
+                                .allowsHitTesting(child == activeChildView)
+                                .accessibilityHidden(child != activeChildView)
+                        }
+                    }
                 }
             }
 
@@ -189,48 +597,84 @@ struct TBPopoverView: View {
                     NSApp.activate(ignoringOtherApps: true)
                     NSApp.orderFrontStandardAboutPanel()
                 } label: {
-                    Text(NSLocalizedString("TBPopoverView.about.label",
-                                           comment: "About label"))
-                    Spacer()
-                    Text("⌘ A").foregroundColor(Color.gray)
+                    HStack {
+                        Text(NSLocalizedString("TBPopoverView.about.label",
+                                               comment: "About label"))
+                        Spacer()
+                        Text("⌘ A").foregroundColor(Color.gray)
+                    }
+                    /* Plain buttons only hit-test drawn content; include the Spacer gap */
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("a")
                 Button {
                     NSApplication.shared.terminate(self)
                 } label: {
-                    Text(NSLocalizedString("TBPopoverView.quit.label",
-                                           comment: "Quit label"))
-                    Spacer()
-                    Text("⌘ Q").foregroundColor(Color.gray)
+                    HStack {
+                        Text(NSLocalizedString("TBPopoverView.quit.label",
+                                               comment: "Quit label"))
+                        Spacer()
+                        Text("⌘ Q").foregroundColor(Color.gray)
+                    }
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .keyboardShortcut("q")
             }
         }
-        #if DEBUG
-            /*
-             After several hours of Googling and trying various StackOverflow
-             recipes I still haven't figured a reliable way to auto resize
-             popover to fit all it's contents (pull requests are welcome!).
-             The following code block is used to determine the optimal
-             geometry of the popover.
-             */
-            .overlay(
-                GeometryReader { proxy in
-                    debugSize(proxy: proxy)
-                }
-            )
-        #endif
-            /* Use values from GeometryReader */
-//            .frame(width: 240, height: 276)
-            .padding(12)
+        .padding(12)
+        .frame(width: popoverWidth)
+    }
+
+    @ViewBuilder
+    private var secondaryButton: some View {
+        switch timer.phase {
+        case .work:
+            Button {
+                timer.takeBreakNow()
+                TBStatusItem.shared.closePopover(nil)
+            } label: {
+                Text(breakNowLabel).frame(maxWidth: .infinity)
+            }
+        case .rest:
+            Button {
+                timer.skipRest()
+                TBStatusItem.shared.closePopover(nil)
+            } label: {
+                Text(workNowLabel).frame(maxWidth: .infinity)
+            }
+        case .awaitingRest, .awaitingWork:
+            Button {
+                timer.startStop()
+                TBStatusItem.shared.closePopover(nil)
+            } label: {
+                Text(stopLabel).frame(maxWidth: .infinity)
+            }
+        case .idle:
+            EmptyView()
+        }
+    }
+
+    /* macOS 26 controls are larger; at 240pt rows overflow and labels truncate */
+    private var popoverWidth: CGFloat {
+        if #available(macOS 26.0, *) {
+            return 280
+        }
+        return 240
+    }
+
+    @ViewBuilder
+    private func childView(_ child: ChildView) -> some View {
+        switch child {
+        case .intervals:
+            IntervalsView().environmentObject(timer)
+        case .settings:
+            SettingsView().environmentObject(timer)
+        case .sounds:
+            SoundsView().environmentObject(timer.player)
+        case .stats:
+            StatsView().environmentObject(timer)
+        }
     }
 }
-
-#if DEBUG
-    func debugSize(proxy: GeometryProxy) -> some View {
-        print("Optimal popover size:", proxy.size)
-        return Color.clear
-    }
-#endif

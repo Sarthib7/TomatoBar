@@ -2,11 +2,11 @@ import UserNotifications
 
 enum TBNotification {
     enum Category: String {
-        case restStarted, restFinished
+        case workFinished, restFinished
     }
 
     enum Action: String {
-        case skipRest
+        case startRest, startWork
     }
 }
 
@@ -29,24 +29,29 @@ class TBNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
 
         center.delegate = self
 
-        let actionSkipRest = UNNotificationAction(
-            identifier: TBNotification.Action.skipRest.rawValue,
-            title: NSLocalizedString("TBTimer.onRestStart.skip.title", comment: "Skip"),
+        let actionStartRest = UNNotificationAction(
+            identifier: TBNotification.Action.startRest.rawValue,
+            title: NSLocalizedString("TBPopoverView.startRest.label", comment: "Start rest label"),
             options: []
         )
-        let restStartedCategory = UNNotificationCategory(
-            identifier: TBNotification.Category.restStarted.rawValue,
-            actions: [actionSkipRest],
+        let workFinishedCategory = UNNotificationCategory(
+            identifier: TBNotification.Category.workFinished.rawValue,
+            actions: [actionStartRest],
             intentIdentifiers: []
+        )
+        let actionStartWork = UNNotificationAction(
+            identifier: TBNotification.Action.startWork.rawValue,
+            title: NSLocalizedString("TBPopoverView.startWork.label", comment: "Start work label"),
+            options: []
         )
         let restFinishedCategory = UNNotificationCategory(
             identifier: TBNotification.Category.restFinished.rawValue,
-            actions: [],
+            actions: [actionStartWork],
             intentIdentifiers: []
         )
 
         center.setNotificationCategories([
-            restStartedCategory,
+            workFinishedCategory,
             restFinishedCategory,
         ])
     }
@@ -57,13 +62,16 @@ class TBNotificationCenter: NSObject, UNUserNotificationCenterDelegate {
 
     func userNotificationCenter(_: UNUserNotificationCenter,
                                 didReceive response: UNNotificationResponse,
-                                withCompletionHandler _: @escaping () -> Void)
+                                withCompletionHandler completionHandler: @escaping () -> Void)
     {
-        if handler != nil {
-            if let action = TBNotification.Action(rawValue: response.actionIdentifier) {
-                handler!(action)
+        if let handler,
+           let action = TBNotification.Action(rawValue: response.actionIdentifier)
+        {
+            DispatchQueue.main.async {
+                handler(action)
             }
         }
+        completionHandler()
     }
 
     func send(title: String, body: String, category: TBNotification.Category) {
