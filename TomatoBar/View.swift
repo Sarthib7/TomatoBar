@@ -387,6 +387,125 @@ private struct TBRecentRow: View {
     }
 }
 
+/* Simple hand-drawn line chart: one polyline per series over equal x steps.
+ * All series share the y scale (the tallest value); values are minutes.
+ * Hovering shows a crosshair with the precomputed details of that step. */
+private struct TBLineChart: View {
+    struct Series {
+        let color: Color
+        let values: [Double]
+    }
+
+    /* Details shown when the pointer is over a step */
+    struct Step {
+        let title: String
+        let lines: [(Color, String)]
+    }
+
+    let series: [Series]
+    let steps: [Step]
+
+    @State private var hoverIndex: Int?
+
+    var body: some View {
+        let maxValue = max(series.flatMap { $0.values }.max() ?? 0, 1)
+        GeometryReader { geo in
+            let count = series.first?.values.count ?? 0
+            let stepX = count > 1 ? geo.size.width / CGFloat(count - 1) : 0
+            ZStack(alignment: .top) {
+                Path { p in
+                    p.move(to: CGPoint(x: 0, y: geo.size.height * 0.5))
+                    p.addLine(to: CGPoint(x: geo.size.width, y: geo.size.height * 0.5))
+                }
+                .stroke(tbTrackColor, lineWidth: 0.5)
+                ForEach(Array(series.enumerated()), id: \.offset) { _, s in
+                    Path { p in
+                        let n = s.values.count
+                        guard n > 1 else { return }
+                        for (i, v) in s.values.enumerated() {
+                            let pt = CGPoint(
+                                x: stepX * CGFloat(i),
+                                y: geo.size.height * CGFloat(1 - min(v / maxValue, 1)))
+                            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+                        }
+                    }
+                    .stroke(s.color, lineWidth: 1.5)
+                }
+                if let index = hoverIndex, index < steps.count {
+                    Path { p in
+                        p.move(to: CGPoint(x: stepX * CGFloat(index), y: 0))
+                        p.addLine(to: CGPoint(x: stepX * CGFloat(index),
+                                              y: geo.size.height))
+                    }
+                    .stroke(Color.secondary.opacity(0.5), lineWidth: 0.5)
+                    tooltip(steps[index])
+                        .fixedSize()
+                        .frame(width: geo.size.width,
+                               alignment: Alignment(
+                                   horizontal: alignmentFor(hoverX: stepX * CGFloat(index),
+                                                            width: geo.size.width),
+                                   vertical: .top))
+                }
+            }
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let location):
+                    guard stepX > 0 else { return }
+                    hoverIndex = min(max(Int((location.x / stepX).rounded()), 0),
+                                     count - 1)
+                case .ended:
+                    hoverIndex = nil
+                }
+            }
+        }
+    }
+
+    private func alignmentFor(hoverX: CGFloat, width: CGFloat) -> HorizontalAlignment {
+        hoverX < width * 0.5 ? .leading : .trailing
+    }
+
+    private func tooltip(_ step: Step) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(step.title)
+                .font(.caption2.monospacedDigit()).foregroundColor(.secondary)
+            ForEach(Array(step.lines.enumerated()), id: \.offset) { _, line in
+                HStack(spacing: 4) {
+                    Circle().fill(line.0).frame(width: 5, height: 5)
+                    Text(line.1)
+                        .font(.caption2.monospacedDigit())
+                }
+            }
+        }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 4)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.95))
+                .overlay(RoundedRectangle(cornerRadius: 4)
+                    .stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
+        )
+        .padding(.horizontal, 2)
+        .padding(.vertical, 1)
+    }
+}
+
+/* Small caption row with items spread evenly across the chart width */
+private struct TBChartLabels: View {
+    let labels: [String]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
+                Text(label)
+                    .font(.caption2).foregroundColor(.secondary)
+                    .frame(maxWidth: .infinity,
+                           alignment: i == 0 ? .leading
+                               : (i == labels.count - 1 ? .trailing : .center))
+            }
+        }
+    }
+}
+
 private struct StatsView: View {
     @EnvironmentObject var timer: TBTimer
     @StateObject private var store = TBStatsStore()
@@ -436,6 +555,8 @@ private struct StatsView: View {
         let workScale = recent.map(\.workSeconds).max() ?? 0
         let summary = store.summary(for: selectedDate)
         let selectedDay = Calendar.current.startOfDay(for: selectedDate)
+        let hourly = hourlyBuckets(summary.intervals)
+        let week = weekSeries()
 
         // Selected day summary
         VStack(alignment: .leading, spacing: 5) {
@@ -454,22 +575,46 @@ private struct StatsView: View {
                 .frame(height: 7)
         }
 
-        if summary.intervals.isEmpty {
-            Text(NSLocalizedString("StatsView.noData.label",
-                                   comment: "No activity"))
+        // By hour of the selected day: work climbs in red, rest in blue
+        VStack(alignment: .leading, spacing: 2) {
+            Text(NSLocalizedString("StatsView.byHour.label",
+                                  comment: "By hour"))
                 .font(.caption).foregroundColor(.secondary)
-                .frame(maxWidth: .infinity, alignment: .center)
-                .padding(.vertical, 8)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 4) {
-                    ForEach(summary.intervals) { iv in
-                        intervalRow(iv)
-                    }
-                }
-                .padding(.trailing, 2)
+            TBLineChart(
+                series: [
+                    TBLineChart.Series(color: tbColor(.work), values: hourly.work),
+                    TBLineChart.Series(color: .blue, values: hourly.rest),
+                ],
+                steps: hourSteps(hourly))
+            .frame(height: 64)
+            TBChartLabels(labels: ["0", "6", "12", "18", "24"])
+        }
+
+        Divider()
+
+        // Week trend with totals
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(NSLocalizedString("StatsView.lastDays.label",
+                                       comment: "Last 7 days"))
+                    .font(.caption).foregroundColor(.secondary)
+                Spacer()
+                Text(NSLocalizedString("StatsView.work.label", comment: "Work")
+                     + " " + tbFormatHM(week.workTotal)
+                     + " · " + NSLocalizedString("StatsView.breaks.label",
+                                                 comment: "Breaks")
+                     + " " + tbFormatHM(week.restTotal))
+                    .font(.caption.monospacedDigit())
+                    .foregroundColor(.secondary)
             }
-            .frame(maxHeight: 90)
+            TBLineChart(
+                series: [
+                    TBLineChart.Series(color: tbColor(.work), values: week.work),
+                    TBLineChart.Series(color: .blue, values: week.rest),
+                ],
+                steps: weekSteps(week))
+            .frame(height: 56)
+            TBChartLabels(labels: week.labels)
         }
 
         Divider()
@@ -484,6 +629,111 @@ private struct StatsView: View {
                     .onTapGesture { selectedDate = day.day }
             }
         }
+
+        // Raw log last, newest first
+        if !summary.intervals.isEmpty {
+            Divider()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 4) {
+                    ForEach(summary.intervals.reversed()) { iv in
+                        intervalRow(iv)
+                    }
+                }
+                .padding(.trailing, 2)
+            }
+            .frame(maxHeight: 90)
+        }
+    }
+
+    /* Tooltip details for each hour of the selected day */
+    private func hourSteps(_ hourly: (work: [Double], rest: [Double])) -> [TBLineChart.Step] {
+        let workLabel = NSLocalizedString("StatsView.work.label", comment: "Work")
+        let breaksLabel = NSLocalizedString("StatsView.breaks.label", comment: "Breaks")
+        return (0 ..< 24).map { hour in
+            let start = String(format: "%02d:00", hour)
+            let step = TBLineChart.Step(
+                title: start + " – " + String(format: "%02d:00", (hour + 1) % 24),
+                lines: [
+                    (tbColor(.work), workLabel + " " + tbFormatHM(hourly.work[hour] * 60)),
+                    (.blue, breaksLabel + " " + tbFormatHM(hourly.rest[hour] * 60)),
+                ])
+            return step
+        }
+    }
+
+    /* Tooltip details for each day of the last seven */
+    private func weekSteps(_ week: (work: [Double], rest: [Double],
+                                    workTotal: TimeInterval, restTotal: TimeInterval,
+                                    labels: [String])) -> [TBLineChart.Step] {
+        let workLabel = NSLocalizedString("StatsView.work.label", comment: "Work")
+        let breaksLabel = NSLocalizedString("StatsView.breaks.label", comment: "Breaks")
+        let ofWeek = NSLocalizedString("StatsView.ofWeek.label", comment: "of week")
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: selectedDate)
+        return (0 ..< 7).map { i in
+            let day = calendar.date(byAdding: .day, value: -(6 - i), to: today) ?? today
+            let dateLabel = tbDayFormatter.string(from: day)
+            let share = week.workTotal > 0
+                ? " (" + String(Int((week.work[i] * 60 / week.workTotal * 100).rounded()))
+                    + "% " + ofWeek + ")"
+                : ""
+            let step = TBLineChart.Step(
+                title: dateLabel,
+                lines: [
+                    (tbColor(.work),
+                     workLabel + " " + tbFormatHM(week.work[i] * 60) + share),
+                    (.blue, breaksLabel + " " + tbFormatHM(week.rest[i] * 60)),
+                ])
+            return step
+        }
+    }
+
+    /* Minutes per hour of the day for one day's intervals, split at hour seams */
+    private func hourlyBuckets(_ intervals: [TBInterval]) -> (work: [Double], rest: [Double]) {
+        var work = Array(repeating: 0.0, count: 24)
+        var rest = Array(repeating: 0.0, count: 24)
+        let calendar = Calendar.current
+        for iv in intervals {
+            var cursor = iv.start
+            while cursor < iv.end {
+                let parts = calendar.dateComponents([.minute, .second], from: cursor)
+                let intoHour = Double(parts.minute ?? 0) * 60 + Double(parts.second ?? 0)
+                let segEnd = min(cursor.addingTimeInterval(3600 - intoHour), iv.end)
+                let hour = calendar.component(.hour, from: cursor)
+                let minutes = segEnd.timeIntervalSince(cursor) / 60
+                if iv.kind == .work {
+                    work[hour] += minutes
+                } else {
+                    rest[hour] += minutes
+                }
+                cursor = segEnd
+            }
+        }
+        return (work, rest)
+    }
+
+    /* Last 7 calendar days oldest to newest, zero-filled for quiet days */
+    private func weekSeries() -> (work: [Double], rest: [Double],
+                                  workTotal: TimeInterval, restTotal: TimeInterval,
+                                  labels: [String]) {
+        let calendar = Calendar.current
+        let today = calendar.startOfDay(for: selectedDate)
+        var work: [Double] = []
+        var rest: [Double] = []
+        var workTotal = 0.0
+        var restTotal = 0.0
+        var labels: [String] = []
+        for offset in stride(from: 6, through: 0, by: -1) {
+            let day = calendar.date(byAdding: .day, value: -offset, to: today) ?? today
+            let summary = store.summary(for: day)
+            work.append(summary.workSeconds / 60)
+            rest.append((summary.shortRestSeconds + summary.longRestSeconds) / 60)
+            workTotal += summary.workSeconds
+            restTotal += summary.shortRestSeconds + summary.longRestSeconds
+            let weekday = calendar.component(.weekday, from: day)
+            labels.append(calendar.veryShortWeekdaySymbols[weekday - 1])
+        }
+        return (work, rest, workTotal, restTotal, labels)
     }
 
     private func intervalRow(_ iv: TBInterval) -> some View {

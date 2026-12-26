@@ -49,3 +49,7 @@
 "SoundsView.noSound.label" = "未选择文件";
 "SettingsView.toggleDoNotDisturb.label" = "工作时专注";
 "SettingsView.toggleDoNotDisturb.help" = "运行快捷指令，在工作时开启勿扰模式，结束后关闭";
+"StatsView.byHour.label" = "按小时";
+"StatsView.lastDays.label" = "最近 7 天";
+"StatsView.breaks.label" = "休息";
+"StatsView.ofWeek.label" = "占本周";
