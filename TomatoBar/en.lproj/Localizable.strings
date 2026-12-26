@@ -44,3 +44,6 @@
 "TBPopoverView.workNow.label" = "Work now";
 "TBTimer.awaitingRest.title" = "Rest?";
 "TBTimer.awaitingWork.title" = "Work?";
+"SoundsView.isLofiEnabled.label" = "Lo-fi beats";
+"SoundsView.workAmbience.label" = "Play during work";
+"SoundsView.noSound.label" = "No file chosen";
