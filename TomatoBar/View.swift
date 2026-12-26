@@ -128,6 +128,14 @@ private struct SettingsView: View {
                 .onChange(of: timer.showSecondsInMenuBar) { _ in
                     timer.updateTimeLeft()
                 }
+            Toggle(isOn: $timer.toggleDoNotDisturb) {
+                Text(NSLocalizedString("SettingsView.toggleDoNotDisturb.label",
+                                       comment: "Toggle Do Not Disturb"))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .toggleStyle(.switch)
+            .help(NSLocalizedString("SettingsView.toggleDoNotDisturb.help",
+                                    comment: "Toggle Do Not Disturb hint"))
             LaunchAtLogin.Toggle {
                 Text(NSLocalizedString("SettingsView.launchAtLogin.label",
                                        comment: "Launch at login label"))

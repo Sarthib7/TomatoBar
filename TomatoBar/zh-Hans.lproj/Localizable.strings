@@ -47,3 +47,5 @@
 "SoundsView.isLofiEnabled.label" = "Lo-fi 节拍";
 "SoundsView.workAmbience.label" = "工作时播放";
 "SoundsView.noSound.label" = "未选择文件";
+"SettingsView.toggleDoNotDisturb.label" = "工作时专注";
+"SettingsView.toggleDoNotDisturb.help" = "运行快捷指令，在工作时开启勿扰模式，结束后关闭";
