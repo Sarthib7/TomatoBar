@@ -12,7 +12,8 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-15
+    # macos-latest keeps a healthy runner fleet; macos-15 hit provisioning stalls
+    runs-on: macos-latest
     env:
       HAS_SIGNING_CERT: ${{ secrets.CODESIGN_CERT_BASE64 != '' }}
 
